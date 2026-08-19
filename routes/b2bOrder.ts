@@ -13,10 +13,58 @@ import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
 
+function isSafeExpression (code: string): boolean {
+  const bannedPatterns = [
+    /constructor/i,
+    /prototype/i,
+    /__proto__/i,
+    /getPrototypeOf/i,
+    /getOwnProperty/i,
+    /\bprocess\b/i,
+    /\brequire\b/i,
+    /\bexec\b/i,
+    /\bspawn\b/i,
+    /\bFunction\b/,
+    /\bglobal\b/i,
+    /\bmainModule\b/i,
+    /\bReflect\b/,
+    /\bObject\b/,
+    /\beval\b/i,
+    /\bimport\b/i,
+    /\bchild_process\b/i
+  ]
+
+  for (const pattern of bannedPatterns) {
+    if (pattern.test(code)) {
+      return false
+    }
+  }
+
+  if (code.includes('[') || code.includes(']') || code.includes('`')) {
+    return false
+  }
+
+  return true
+}
+
 export function b2bOrder () {
   return ({ body }: Request, res: Response, next: NextFunction) => {
     if (utils.isChallengeEnabled(challenges.rceChallenge) || utils.isChallengeEnabled(challenges.rceOccupyChallenge)) {
-      const orderLinesData = body.orderLinesData || ''
+      let orderLinesData = body.orderLinesData || ''
+      if (typeof orderLinesData !== 'string') {
+        orderLinesData = JSON.stringify(orderLinesData)
+      }
+      try {
+        JSON.parse(orderLinesData)
+        res.json({ cid: body.cid, orderNo: uniqueOrderNumber(), paymentDue: dateTwoWeeksFromNow() })
+        return
+      } catch (e) {
+        if (!isSafeExpression(orderLinesData)) {
+          next(new Error('Blocked dangerous script execution'))
+          return
+        }
+      }
+
       try {
         const sandbox = { safeEval, orderLinesData }
         vm.createContext(sandbox)
